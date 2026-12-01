@@ -15,7 +15,7 @@
 #include <SD.h>
 #include <DHT.h>
 
-#define PIN_DHT   7
+#define PIN_DHT   2
 #define PIN_SD_CS 10
 
 DHT dht(PIN_DHT, DHT11);
@@ -70,6 +70,10 @@ void loop() {
   snprintf(riga, sizeof(riga), "%lu,%s,%s,%s", millis() / 1000UL, tgBuf, tcBuf, hBuf);
 
   Serial.println(riga);
+
+  Serial.print("Temperatura:");
+  Serial.print(tCorretta);
+
 
   if (sdOk) {
     File f = SD.open(FILE_LOG, FILE_WRITE);

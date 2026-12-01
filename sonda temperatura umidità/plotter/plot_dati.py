@@ -1,12 +1,16 @@
 """
+Titolo: Plotter dei dati della sonda di temperatura e umidità
+Autori: Niccolò Olivo e Copilot
+Data: 24/11/2026
+
 Grafico dei dati salvati dalla sonda arnia sulla microSD.
 
 Uso (da PowerShell):
-    python plot_dati.py                    -> si apre una finestra per scegliere il file CSV
-    python plot_dati.py "D:\\LOG.CSV"       -> usa direttamente il file indicato
+    python plot_dati.py                              -> si apre una finestra per scegliere i file CSV
+    python plot_dati.py "D:\\LOG1.CSV" "D:\\LOG2.CSV" -> confronta due file CSV
 
 Il grafico viene salvato come PNG nella cartella dello script, con il nome
-del CSV (es. grafico_LOG.png), quindi non scrive mai sulla scheda SD.
+dei CSV (es. grafico_LOG1_LOG2.png), quindi non scrive mai sulla scheda SD.
 
 Riconosce due formati:
   - secondi,temp_grezza_C,temp_corretta_C,umidita_pct   (sketch di test)
@@ -20,16 +24,19 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 
-def scegli_file() -> Path:
-    """Usa il file passato da riga di comando; se manca (o e' una cartella) apre una finestra di selezione."""
+def scegli_file() -> list[Path]:
+    """Usa i file passati da riga di comando oppure apre una finestra di selezione."""
     opzioni = {}
-    if len(sys.argv) > 1:
-        arg = Path(sys.argv[1])
-        if not arg.is_dir():
-            return arg
+    argomenti = sys.argv[1:]
+    if len(argomenti) == 1 and Path(argomenti[0]).is_dir():
+        arg = Path(argomenti[0])
         opzioni["initialdir"] = str(arg)   # e' una cartella: la finestra si apre li'
+    elif argomenti:
+        if len(argomenti) > 2:
+            raise SystemExit("Indica al massimo due file CSV.")
+        return [Path(argomento) for argomento in argomenti]
 
-    scelto = ""
+    scelti = ()
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -37,8 +44,8 @@ def scegli_file() -> Path:
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        scelto = filedialog.askopenfilename(
-            title="Scegli il file CSV della sonda",
+        scelti = filedialog.askopenfilenames(
+            title="Scegli uno o due file CSV della sonda",
             filetypes=[("File CSV", "*.csv *.CSV"), ("Tutti i file", "*.*")],
             **opzioni,
         )
@@ -46,9 +53,14 @@ def scegli_file() -> Path:
     except Exception:
         pass
 
-    if not scelto:
-        raise SystemExit("Nessun file selezionato. Indica il file: python plot_dati.py \"percorso\\LOG.CSV\"")
-    return Path(scelto)
+    if not scelti:
+        raise SystemExit(
+            "Nessun file selezionato. Indica uno o due file: "
+            'python plot_dati.py "percorso\\LOG1.CSV" "percorso\\LOG2.CSV"'
+        )
+    if len(scelti) > 2:
+        raise SystemExit("Seleziona al massimo due file CSV.")
+    return [Path(scelto) for scelto in scelti]
 
 
 def carica(percorso: Path) -> tuple[pd.DataFrame, str]:
@@ -74,34 +86,51 @@ def carica(percorso: Path) -> tuple[pd.DataFrame, str]:
 
 
 def main() -> None:
-    percorso = scegli_file()
-    if not percorso.exists():
-        raise SystemExit(f"File non trovato: {percorso}")
+    percorsi = scegli_file()
+    for percorso in percorsi:
+        if not percorso.exists():
+            raise SystemExit(f"File non trovato: {percorso}")
 
-    df, etichetta_x = carica(percorso)
-    if df.empty:
-        raise SystemExit("Il file non contiene misure da disegnare.")
+    dati = []
+    for percorso in percorsi:
+        df, etichetta_x = carica(percorso)
+        if df.empty:
+            raise SystemExit(f"Il file non contiene misure da disegnare: {percorso}")
+        dati.append((percorso, df, etichetta_x))
 
-    col_temp = [c for c in df.columns if c.startswith("temp_") and "grezza" not in c]
-    col_umid = [c for c in df.columns if c.startswith("umidita")]
+    etichette_x = {etichetta for _, _, etichetta in dati}
+    if len(etichette_x) > 1:
+        raise SystemExit("I file devono usare lo stesso formato temporale per poterli confrontare.")
+    etichetta_x = dati[0][2]
+
+    piu_file = len(dati) > 1
 
     fig, (ax_t, ax_u) = plt.subplots(2, 1, sharex=True, figsize=(10, 7))
 
-    for col in col_temp:
-        ax_t.plot(df["tempo"], df[col], marker="o", markersize=3, label=col)
+    for percorso, df, _ in dati:
+        col_temp = [c for c in df.columns if c.startswith("temp_") and "grezza" not in c]
+        col_umid = [c for c in df.columns if c.startswith("umidita")]
+        for col in col_temp:
+            etichetta = f"{percorso.stem} - {col}" if piu_file else col
+            ax_t.plot(df["tempo"], df[col], marker="o", markersize=3, label=etichetta)
+        for col in col_umid:
+            etichetta = f"{percorso.stem} - {col}" if piu_file else col
+            ax_u.plot(df["tempo"], df[col], marker="o", markersize=3, label=etichetta)
+
     ax_t.set_ylabel("Temperatura (°C)")
-    ax_t.set_title(f"Temperatura - {percorso.name}")
+    nomi_file = ", ".join(percorso.name for percorso, _, _ in dati)
+    ax_t.set_title(f"Temperatura - {nomi_file}")
     ax_t.tick_params(labelbottom=True)    # mostra i valori del tempo anche sotto il grafico delle temperature
     ax_t.grid(True, alpha=0.3)
-    ax_t.legend()
+    if ax_t.lines:
+        ax_t.legend()
 
-    for col in col_umid:
-        ax_u.plot(df["tempo"], df[col], marker="o", markersize=3, color="tab:green", label=col)
     ax_u.set_ylabel("Umidità (%)")
     ax_u.set_xlabel(etichetta_x)
     ax_u.set_title("Umidità relativa")
     ax_u.grid(True, alpha=0.3)
-    ax_u.legend()
+    if ax_u.lines:
+        ax_u.legend()
 
     if etichetta_x == "Data e ora":
         for ax in (ax_t, ax_u):
@@ -109,7 +138,8 @@ def main() -> None:
 
     fig.tight_layout()
 
-    uscita = Path(__file__).resolve().parent / f"grafico_{percorso.stem}.png"
+    nomi_csv = "_".join(percorso.stem for percorso, _, _ in dati)
+    uscita = Path(__file__).resolve().parent / f"grafico_{nomi_csv}.png"
     fig.savefig(uscita, dpi=150)
     print(f"Grafico salvato in: {uscita}")
     plt.show()
