@@ -15,6 +15,7 @@ dei CSV (es. grafico_LOG1_LOG2.png), quindi non scrive mai sulla scheda SD.
 Riconosce due formati:
   - secondi,temp_grezza_C,temp_corretta_C,umidita_pct   (sketch di test)
   - data_ora,temp_C,umidita_pct                         (sketch finale con orologio)
+  - data_ora,temp1_C,umid1_pct,temp2_C,umid2_pct       (due sensori)
 """
 
 import sys
@@ -108,18 +109,31 @@ def main() -> None:
     fig, (ax_t, ax_u) = plt.subplots(2, 1, sharex=True, figsize=(10, 7))
 
     for percorso, df, _ in dati:
-        col_temp = [c for c in df.columns if c.startswith("temp_") and "grezza" not in c]
-        col_umid = [c for c in df.columns if c.startswith("umidita")]
+        col_temp = [
+            c for c in df.columns
+            if (
+                c.startswith("temp_")
+                and "grezza" not in c
+                and c not in ("temp_cons_C", "temp_valida")
+            )
+            or c in ("temp1_C", "temp2_C")
+        ]
+        col_umid = [
+            c for c in df.columns
+            if c.startswith("umidita") or c in ("umid1_pct", "umid2_pct")
+        ]
         for col in col_temp:
-            etichetta = f"{percorso.stem} - {col}" if piu_file else col
+            sensore = {"temp1_C": "Sensore 1", "temp2_C": "Sensore 2"}.get(col, col)
+            etichetta = f"{percorso.stem} - {sensore}" if piu_file else sensore
             ax_t.plot(df["tempo"], df[col], marker="o", markersize=3, label=etichetta)
         for col in col_umid:
-            etichetta = f"{percorso.stem} - {col}" if piu_file else col
+            sensore = {"umid1_pct": "Sensore 1", "umid2_pct": "Sensore 2"}.get(col, col)
+            etichetta = f"{percorso.stem} - {sensore}" if piu_file else sensore
             ax_u.plot(df["tempo"], df[col], marker="o", markersize=3, label=etichetta)
 
     ax_t.set_ylabel("Temperatura (°C)")
     nomi_file = ", ".join(percorso.name for percorso, _, _ in dati)
-    ax_t.set_title(f"Temperatura - {nomi_file}")
+    ax_t.set_title(f"Temperatura dei sensori - {nomi_file}")
     ax_t.tick_params(labelbottom=True)    # mostra i valori del tempo anche sotto il grafico delle temperature
     ax_t.grid(True, alpha=0.3)
     if ax_t.lines:
@@ -127,7 +141,7 @@ def main() -> None:
 
     ax_u.set_ylabel("Umidità (%)")
     ax_u.set_xlabel(etichetta_x)
-    ax_u.set_title("Umidità relativa")
+    ax_u.set_title("Umidità relativa dei sensori")
     ax_u.grid(True, alpha=0.3)
     if ax_u.lines:
         ax_u.legend()

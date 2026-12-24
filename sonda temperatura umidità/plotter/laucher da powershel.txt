@@ -1,1 +1,1 @@
-python plot_dati.py "C:\Users\olivo\OneDrive - TXT e-solutions S.p.A\Documents\progettoApi\sonda temperatura umidità\dati\LOG.CSV"
+python plotter_dual_sensor.py
